@@ -188,7 +188,6 @@ def run_terminal(
     screen = ""
     started = time.monotonic()
     sent = False
-    trusted_folder = False
     try:
         while proc.isalive() and time.monotonic() - started < 48:
             pump()
@@ -202,16 +201,6 @@ def run_terminal(
                     proc.write("\x1b[1;1R")
                 if "\x1b[c" in chunk:
                     proc.write("\x1b[?1;2c")
-            visible = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\s+", "", screen).casefold()
-            if not trusted_folder and "trustthisfolder" in visible:
-                # The only project on this temporary profile is our own empty test repo.
-                proc.write("1")
-                time.sleep(0.15)
-                proc.write("\r")
-                trusted_folder = True
-                screen = ""
-                started = time.monotonic()
-                continue
             if not sent and time.monotonic() - started > 5 and screen:
                 proc.write("Acknowledge the fixture rule.")
                 time.sleep(0.2)
