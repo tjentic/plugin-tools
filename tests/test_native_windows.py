@@ -1,0 +1,264 @@
+"""Start the real native clients against an isolated plugin and loopback model."""
+
+import gzip
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+RULE = "Fixture rule 67192 delivered by the packaged SessionStart hook."
+MARKET = "window-test"
+PLUGIN = "hook-fixture"
+
+
+def write_json(path: Path, content: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(content), encoding="utf-8")
+
+
+def fixture_plugin(market: Path) -> Path:
+    root = market / PLUGIN
+    metadata = {"name": PLUGIN, "description": "Isolated Windows visibility test"}
+    write_json(root / ".claude-plugin/plugin.json", metadata)
+    write_json(
+        root / ".codex-plugin/plugin.json", {**metadata, "hooks": "./hooks/codex.json"}
+    )
+    handler = {
+        "type": "command",
+        "command": "${CLAUDE_PLUGIN_ROOT}/hooks/bin/tj_hook",
+        "args": [
+            "--",
+            "python",
+            "-I",
+            "${CLAUDE_PLUGIN_ROOT}/hooks/load_markdown.py",
+            "example",
+        ],
+    }
+    write_json(
+        root / "hooks/hooks.json", {"hooks": {"SessionStart": [{"hooks": [handler]}]}}
+    )
+    rules = root / "standards/convention/example.md"
+    rules.parent.mkdir(parents=True)
+    rules.write_text(RULE, encoding="utf-8")
+    subprocess.run([sys.executable, str(ROOT / "bundle.py"), str(root)], check=True)
+    write_json(
+        market / ".agents/plugins/marketplace.json",
+        {
+            "name": MARKET,
+            "interface": {"displayName": "Window Test"},
+            "plugins": [
+                {
+                    "name": PLUGIN,
+                    "source": {"source": "local", "path": "./" + PLUGIN},
+                    "policy": {
+                        "installation": "AVAILABLE",
+                        "authentication": "ON_INSTALL",
+                    },
+                    "category": "Productivity",
+                }
+            ],
+        },
+    )
+    return root
+
+
+def trust_fixture(codex: str, env: dict[str, str], project: Path) -> None:
+    # Use normal persisted trust for the single hook we just built. The test owns
+    # this temporary CODEX_HOME and installs only the local fixture marketplace.
+    with subprocess.Popen(
+        [codex, "app-server"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        cwd=project,
+        env=env,
+    ) as server:
+        assert server.stdin and server.stdout
+
+        def request(number: int, method: str, params: dict) -> dict:
+            assert server.stdin and server.stdout
+            server.stdin.write(
+                json.dumps({"id": number, "method": method, "params": params}) + "\n"
+            )
+            server.stdin.flush()
+            for line in server.stdout:
+                message = json.loads(line)
+                if message.get("id") == number:
+                    assert "error" not in message, message
+                    return message["result"]
+            raise RuntimeError("app-server closed before replying")
+
+        try:
+            request(
+                1,
+                "initialize",
+                {
+                    "clientInfo": {"name": "window_test", "version": "1"},
+                    "capabilities": {"experimentalApi": True},
+                },
+            )
+            server.stdin.write('{"method":"initialized"}\n')
+            server.stdin.flush()
+            hooks = request(2, "hooks/list", {"cwds": [str(project)]})["data"][0][
+                "hooks"
+            ]
+            (hook,) = hooks
+            assert (
+                hook["pluginId"] == f"{PLUGIN}@{MARKET}" and hook["source"] == "plugin"
+            )
+            assert hook["trustStatus"] == "untrusted"
+            request(
+                3,
+                "config/batchWrite",
+                {
+                    "edits": [
+                        {
+                            "keyPath": "hooks.state",
+                            "value": {
+                                hook["key"]: {"trusted_hash": hook["currentHash"]}
+                            },
+                            "mergeStrategy": "upsert",
+                        }
+                    ],
+                    "reloadUserConfig": True,
+                },
+            )
+        finally:
+            server.terminate()
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32" or "PLUGIN_TOOLS_NATIVE_CLI" not in os.environ,
+    reason="requires the pinned native Windows clients",
+)
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_native_session_returns_rules_without_showing_a_console(
+    host: str, tmp_path: Path
+) -> None:
+    from tests.window_events import window_events
+
+    package_root = Path(os.environ["PLUGIN_TOOLS_NATIVE_CLI"])
+    (client,) = [p for p in package_root.rglob(host + ".exe") if p.is_file()]
+    project = tmp_path / "project"
+    project.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(project)], check=True)
+    market = tmp_path / "market with spaces"
+    plugin = fixture_plugin(market)
+    received: list[str] = []
+
+    class Endpoint(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            data = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            encoding = self.headers.get("Content-Encoding")
+            if encoding == "gzip":
+                data = gzip.decompress(data)
+            if encoding == "zstd":
+                from compression import zstd
+
+                data = zstd.decompress(data)
+            if self.path.rstrip("/").endswith(("/messages", "/responses")):
+                received.append(data.decode("utf-8"))
+            self.send_response(400)
+            self.end_headers()
+            self.wfile.write(b'{"error":{"message":"end of local test"}}')
+
+    endpoint = ThreadingHTTPServer(("127.0.0.1", 0), Endpoint)
+    thread = threading.Thread(target=endpoint.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{endpoint.server_port}"
+    codex_home = tmp_path / "codex"
+    codex_home.mkdir()
+    env = {
+        **os.environ,
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "claude"),
+        "CODEX_HOME": str(codex_home),
+        "ANTHROPIC_BASE_URL": url,
+        "ANTHROPIC_API_KEY": "fixture-only",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "DISABLE_AUTOUPDATER": "1",
+        "API_RETRY_MAX": "0",
+    }
+    try:
+        if host == "claude":
+            command = [
+                str(client),
+                "-p",
+                "--model",
+                "claude-sonnet-4-5",
+                "--plugin-dir",
+                str(plugin),
+                "--",
+                "Acknowledge.",
+            ]
+        else:
+            (codex_home / "config.toml").write_text(
+                'model_provider = "fixture"\nmodel = "gpt-5-codex"\n[model_providers.fixture]\n'
+                f'name = "Fixture"\nbase_url = "{url}/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n'
+                "supports_websockets = false\nrequest_max_retries = 0\nstream_max_retries = 0\n"
+                f'[projects.{json.dumps(str(project))}]\ntrust_level = "trusted"\n',
+                encoding="utf-8",
+            )
+            for args in (
+                ["plugin", "marketplace", "add", str(market)],
+                ["plugin", "add", f"{PLUGIN}@{MARKET}"],
+            ):
+                subprocess.run(
+                    [client, *args], env=env, cwd=project, timeout=45, check=True
+                )
+            trust_fixture(str(client), env, project)
+            command = [
+                str(client),
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "Acknowledge.",
+            ]
+        log = tmp_path / "client.log"
+        with (
+            window_events() as (shown, pump),
+            log.open("wb") as output,
+            subprocess.Popen(
+                command,
+                cwd=project,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=output,
+                stderr=output,
+            ) as launched,
+        ):
+            deadline = time.monotonic() + 50
+            while launched.poll() is None:
+                pump()
+                if time.monotonic() > deadline:
+                    launched.kill()
+                    break
+                time.sleep(0.01)
+            pump()
+        assert any(RULE in packet for packet in received), log.read_text(
+            encoding="utf-8", errors="replace"
+        )[-3000:]
+        terminals = {
+            handle: name
+            for handle, name in shown.items()
+            if name
+            in (
+                "ConsoleWindowClass",
+                "CASCADIA_HOSTING_WINDOW_CLASS",
+                "PseudoConsoleWindow",
+            )
+        }
+        assert not terminals, terminals
+    finally:
+        endpoint.shutdown()
+        endpoint.server_close()
+        thread.join()

@@ -24,3 +24,19 @@ jobs:
       - run: uv run --locked ruff check
       - run: uv run --locked mypy
       - run: uv run --locked pytest -q
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+      - name: Install the native clients in the runner's temporary directory
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP "hook-test-clients"
+          npm install --prefix $prefix --no-audit --no-fund @anthropic-ai/claude-code@2.1.296 @openai/codex@0.172.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "PLUGIN_TOOLS_NATIVE_CLI=$prefix" >> $env:GITHUB_ENV
+      - run: uv run --locked --python 3.14 pytest -q tests/test_native_windows.py
