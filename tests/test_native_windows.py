@@ -209,7 +209,19 @@ def run_terminal(
             if any("Acknowledge the fixture rule." in body for body in received):
                 break
     finally:
-        proc.close(force=True)
+        # pywinpty interrupts the client before terminating it. Windows can
+        # report access denied when the client exits between those two calls.
+        try:
+            proc.close(force=True)
+        except PermissionError as error:
+            if error.winerror != 5:
+                raise
+            deadline = time.monotonic() + 3
+            while proc.isalive() and time.monotonic() < deadline:
+                time.sleep(0.03)
+            if proc.isalive():
+                raise
+            proc.close()
         log.write_text(
             re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", screen)[-4000:], encoding="utf-8"
         )
