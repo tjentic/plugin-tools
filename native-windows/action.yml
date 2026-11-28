@@ -1,0 +1,20 @@
+name: Test native Windows hooks
+description: Verify that the real Claude and Codex clients receive a plugin's Markdown rules without showing a console on the runner desktop.
+inputs:
+  plugin:
+    description: Checked-out standards plugin. The default exercises plugin-tools' own test fixture.
+    default: ''
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884
+    - shell: pwsh
+      env:
+        PLUGIN_TOOLS_TEST_PLUGIN: ${{ inputs.plugin }}
+      run: |
+        $env:PLUGIN_TOOLS_NATIVE_CLI = Join-Path $env:RUNNER_TEMP "hook-test-clients"
+        npm install --prefix $env:PLUGIN_TOOLS_NATIVE_CLI --no-audit --no-fund @anthropic-ai/claude-code@2.1.296 @openai/codex@0.172.0
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $toolsRoot = Split-Path $env:GITHUB_ACTION_PATH
+        uv run --locked --project $toolsRoot --python 3.14 pytest -q "$toolsRoot/tests/test_native_windows.py"
+        exit $LASTEXITCODE

@@ -3,6 +3,7 @@
 import gzip
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -23,8 +24,7 @@ def write_json(path: Path, content: object) -> None:
     path.write_text(json.dumps(content), encoding="utf-8")
 
 
-def fixture_plugin(market: Path) -> Path:
-    root = market / PLUGIN
+def make_fixture(root: Path) -> None:
     metadata = {"name": PLUGIN, "description": "Isolated Windows visibility test"}
     write_json(root / ".claude-plugin/plugin.json", metadata)
     write_json(
@@ -48,6 +48,31 @@ def fixture_plugin(market: Path) -> Path:
     rules.parent.mkdir(parents=True)
     rules.write_text(RULE, encoding="utf-8")
     subprocess.run([sys.executable, str(ROOT / "bundle.py"), str(root)], check=True)
+
+
+def prepare_plugin(market: Path) -> Path:
+    source = os.environ.get("PLUGIN_TOOLS_TEST_PLUGIN")
+    if source:
+        checkout = Path(source).resolve()
+        name = json.loads(
+            (checkout / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
+        )["name"]
+        root = market / name
+        paths = (
+            subprocess.check_output(["git", "-C", str(checkout), "ls-files", "-z"])
+            .decode()
+            .split("\0")
+        )
+        for path in filter(None, paths):
+            dest = root / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / path, dest)
+    else:
+        root = market / PLUGIN
+        make_fixture(root)
+    subprocess.run(
+        [sys.executable, str(ROOT / "bundle.py"), "--check", str(root)], check=True
+    )
     write_json(
         market / ".agents/plugins/marketplace.json",
         {
@@ -55,8 +80,8 @@ def fixture_plugin(market: Path) -> Path:
             "interface": {"displayName": "Window Test"},
             "plugins": [
                 {
-                    "name": PLUGIN,
-                    "source": {"source": "local", "path": "./" + PLUGIN},
+                    "name": root.name,
+                    "source": {"source": "local", "path": "./" + root.name},
                     "policy": {
                         "installation": "AVAILABLE",
                         "authentication": "ON_INSTALL",
@@ -69,7 +94,7 @@ def fixture_plugin(market: Path) -> Path:
     return root
 
 
-def trust_fixture(codex: str, env: dict[str, str], project: Path) -> None:
+def trust_fixture(codex: str, env: dict[str, str], project: Path, plugin: Path) -> None:
     # Use normal persisted trust for the single hook we just built. The test owns
     # this temporary CODEX_HOME and installs only the local fixture marketplace.
     with subprocess.Popen(
@@ -111,11 +136,23 @@ def trust_fixture(codex: str, env: dict[str, str], project: Path) -> None:
             hooks = request(2, "hooks/list", {"cwds": [str(project)]})["data"][0][
                 "hooks"
             ]
-            (hook,) = hooks
-            assert (
-                hook["pluginId"] == f"{PLUGIN}@{MARKET}" and hook["source"] == "plugin"
+            manifest = json.loads(
+                (plugin / "hooks/codex.json").read_text(encoding="utf-8")
             )
-            assert hook["trustStatus"] == "untrusted"
+            expected = sum(
+                len(group["hooks"])
+                for groups in manifest["hooks"].values()
+                for group in groups
+            )
+            assert len(hooks) == expected and expected > 0
+            reviewed = {}
+            for hook in hooks:
+                assert (
+                    hook["pluginId"] == f"{plugin.name}@{MARKET}"
+                    and hook["source"] == "plugin"
+                )
+                assert hook["trustStatus"] == "untrusted"
+                reviewed[hook["key"]] = {"trusted_hash": hook["currentHash"]}
             request(
                 3,
                 "config/batchWrite",
@@ -123,9 +160,7 @@ def trust_fixture(codex: str, env: dict[str, str], project: Path) -> None:
                     "edits": [
                         {
                             "keyPath": "hooks.state",
-                            "value": {
-                                hook["key"]: {"trusted_hash": hook["currentHash"]}
-                            },
+                            "value": reviewed,
                             "mergeStrategy": "upsert",
                         }
                     ],
@@ -156,11 +191,12 @@ def test_native_session_returns_rules_without_showing_a_console(
         "claude-code-win32-x64" if host == "claude" else "codex-win32-x64"
     )
     (client,) = distribution.rglob(host + ".exe")
+    debug = tmp_path / "claude-debug.log"
     project = tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
     market = tmp_path / "market with spaces"
-    plugin = fixture_plugin(market)
+    plugin = prepare_plugin(market)
     received: list[str] = []
 
     class Endpoint(BaseHTTPRequestHandler):
@@ -174,7 +210,7 @@ def test_native_session_returns_rules_without_showing_a_console(
 
                 data = zstd.decompress(data)
             if self.path.rstrip("/").endswith(("/messages", "/responses")):
-                received.append(data.decode("utf-8"))
+                received.append(json.dumps(json.loads(data), ensure_ascii=False))
             self.send_response(400)
             self.end_headers()
             self.wfile.write(b'{"error":{"message":"end of local test"}}')
@@ -203,6 +239,8 @@ def test_native_session_returns_rules_without_showing_a_console(
                 "-p",
                 "--model",
                 "claude-sonnet-4-5",
+                "--debug-file",
+                str(debug),
                 "--plugin-dir",
                 str(plugin),
                 "--",
@@ -218,12 +256,12 @@ def test_native_session_returns_rules_without_showing_a_console(
             )
             for args in (
                 ["plugin", "marketplace", "add", str(market)],
-                ["plugin", "add", f"{PLUGIN}@{MARKET}"],
+                ["plugin", "add", f"{plugin.name}@{MARKET}"],
             ):
                 subprocess.run(
                     [client, *args], env=env, cwd=project, timeout=45, check=True
                 )
-            trust_fixture(str(client), env, project)
+            trust_fixture(str(client), env, project, plugin)
             command = [
                 str(client),
                 "exec",
@@ -252,9 +290,25 @@ def test_native_session_returns_rules_without_showing_a_console(
                     break
                 time.sleep(0.01)
             pump()
-        assert any(RULE in packet for packet in received), log.read_text(
-            encoding="utf-8", errors="replace"
-        )[-3000:]
+        if host == "claude" and debug.is_file():
+            for line in debug.read_text(
+                encoding="utf-8", errors="replace"
+            ).splitlines():
+                if any(
+                    word in line.lower()
+                    for word in ("hook", "plugin", "enoent", "spawn", "eperm", "eacces")
+                ):
+                    print(line[:700])
+        rules = list((plugin / "standards/convention").glob("*.md"))
+        assert rules
+        for rule in rules:
+            expected = json.dumps(
+                rule.read_text(encoding="utf-8").strip(), ensure_ascii=False
+            )[1:-1]
+            assert any(expected in packet for packet in received), (
+                rule.name,
+                log.read_text(encoding="utf-8", errors="replace")[-3000:],
+            )
         terminals = {
             handle: name
             for handle, name in shown.items()
