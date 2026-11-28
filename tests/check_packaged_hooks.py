@@ -1,18 +1,19 @@
 """Exercise the hook manifests shipped in a standards plugin."""
 
+import argparse
 import json
 import os
 import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "${CLAUDE_PLUGIN_ROOT}"
 
 
-def test_command_hooks_use_the_packaged_launcher() -> None:
-    manifests = ROOT / "hooks"
+def check_command_hooks(root: Path) -> None:
+    manifests = root / "hooks"
     claude = json.loads((manifests / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    codex = json.loads((ROOT / ".codex-plugin/hooks.json").read_text(encoding="utf-8"))[
+    codex = json.loads((root / ".codex-plugin/hooks.json").read_text(encoding="utf-8"))[
         "hooks"
     ]
     assert (manifests / "bin/tj_hook.exe").is_file()
@@ -36,9 +37,9 @@ def test_command_hooks_use_the_packaged_launcher() -> None:
                     )
 
 
-def test_startup_delivers_the_selected_conventions(tmp_path: Path) -> None:
-    manifest = json.loads((ROOT / "hooks/hooks.json").read_text(encoding="utf-8"))
-    files = list((ROOT / "standards/convention").glob("*.md"))
+def check_startup_rules(root: Path, tmp_path: Path) -> None:
+    manifest = json.loads((root / "hooks/hooks.json").read_text(encoding="utf-8"))
+    files = list((root / "standards/convention").glob("*.md"))
     if not files:
         return
     bodies: list[str] = []
@@ -46,9 +47,9 @@ def test_startup_delivers_the_selected_conventions(tmp_path: Path) -> None:
         for handler in group["hooks"]:
             if PLUGIN + "/hooks/load_markdown.py" not in handler.get("args", []):
                 continue
-            arguments = [value.replace(PLUGIN, str(ROOT)) for value in handler["args"]]
+            arguments = [value.replace(PLUGIN, str(root)) for value in handler["args"]]
             executable = (
-                ROOT / "hooks/bin" / ("tj_hook.exe" if os.name == "nt" else "tj_hook")
+                root / "hooks/bin" / ("tj_hook.exe" if os.name == "nt" else "tj_hook")
             )
             result = subprocess.run(
                 [executable, *arguments],
@@ -71,3 +72,16 @@ def test_startup_delivers_the_selected_conventions(tmp_path: Path) -> None:
             path
         )
     assert list(tmp_path.iterdir()) == []
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plugin", type=Path)
+    root = parser.parse_args().plugin.resolve()
+    check_command_hooks(root)
+    with TemporaryDirectory() as directory:
+        check_startup_rules(root, Path(directory))
+
+
+if __name__ == "__main__":
+    main()

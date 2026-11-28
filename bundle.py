@@ -16,7 +16,6 @@ ASSETS = (
     "hooks/bin/tj_hook.exe",
     ".codex-plugin/windows_command.py",
     "hooks/load_markdown.py",
-    "tests/test_packaged_hooks.py",
 )
 
 

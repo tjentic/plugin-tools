@@ -6,3 +6,6 @@ runs:
     - name: Verify the installed plugin bundle
       shell: bash
       run: python "$GITHUB_ACTION_PATH/bundle.py" --check "$GITHUB_WORKSPACE"
+    - name: Exercise the packaged hooks
+      shell: bash
+      run: python "$GITHUB_ACTION_PATH/tests/check_packaged_hooks.py" "$GITHUB_WORKSPACE"

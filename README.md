@@ -22,7 +22,7 @@ In a plugin's `hooks/hooks.json`, register the packaged launcher as the executab
 
 The Markdown helper reads the named files under the installed plugin's `standards/convention/` and returns their text in the native `SessionStart` response. Each plugin chooses its files and grouping. A plugin can run its own executable or script through the same launcher for other events.
 
-Claude reads the shared registrations at `hooks/hooks.json`. The bundler writes the Codex manifest, native hook commands and Windows adapter together under `.codex-plugin/`. Shared executables and the Markdown loader live in `hooks/`. The packaged regression tests live in `tests/`. Run the following from a checkout of the plugin-tools revision chosen by the publisher.
+Claude reads the shared registrations at `hooks/hooks.json`. The bundler writes the Codex manifest, native hook commands and Windows adapter together under `.codex-plugin/`. Shared executables and the Markdown loader live in `hooks/`. The CI action runs the shared checks from this repository against each publisher’s actual plugin. Run the following from a checkout of the plugin-tools revision chosen by the publisher.
 
 ```sh
 python bundle.py ../example-plugin
