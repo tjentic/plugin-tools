@@ -1,0 +1,16 @@
+[project]
+name = "plugin-tools"
+version = "0.1.0"
+requires-python = ">=3.12"
+description = "Maintainer tools for bundling standalone plugin hooks"
+
+[dependency-groups]
+dev = ["pytest>=9.1,<10", "ruff>=0.17,<0.18", "mypy>=2.4,<3"]
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib", "-ra"]
+
+[tool.mypy]
+strict = true
+files = ["bundle.py", "hooks/load_markdown.py", "hooks/windows_command.py"]

@@ -1,0 +1,8 @@
+name: Check packaged hooks
+description: Verify the command hooks and assets in a standards plugin against the selected plugin-tools revision.
+runs:
+  using: composite
+  steps:
+    - name: Verify the installed plugin bundle
+      shell: bash
+      run: python "$GITHUB_ACTION_PATH/bundle.py" --check "$GITHUB_WORKSPACE"

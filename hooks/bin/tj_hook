@@ -1,0 +1,6 @@
+#!/bin/sh
+# POSIX has no GUI console allocation. Replace the shim so signals reach the hook.
+if [ "$1" = "--preserve-descendants" ]; then shift; fi
+if [ "$1" = "--" ]; then shift; fi
+if [ "$#" -eq 0 ]; then echo "usage: tj_hook -- <executable> [arguments...]" >&2; exit 127; fi
+exec "$@"
