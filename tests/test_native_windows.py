@@ -147,7 +147,15 @@ def test_native_session_returns_rules_without_showing_a_console(
     from tests.window_events import window_events
 
     package_root = Path(os.environ["PLUGIN_TOOLS_NATIVE_CLI"])
-    (client,) = [p for p in package_root.rglob(host + ".exe") if p.is_file()]
+    namespace = (
+        package_root
+        / "node_modules"
+        / ("@anthropic-ai" if host == "claude" else "@openai")
+    )
+    distribution = namespace / (
+        "claude-code-win32-x64" if host == "claude" else "codex-win32-x64"
+    )
+    (client,) = distribution.rglob(host + ".exe")
     project = tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "--quiet", str(project)], check=True)
