@@ -209,7 +209,11 @@ def test_native_session_returns_rules_without_showing_a_console(
                 from compression import zstd
 
                 data = zstd.decompress(data)
-            if self.path.rstrip("/").endswith(("/messages", "/responses")):
+            if (
+                self.path.partition("?")[0]
+                .rstrip("/")
+                .endswith(("/messages", "/responses"))
+            ):
                 received.append(json.dumps(json.loads(data), ensure_ascii=False))
             self.send_response(400)
             self.end_headers()
