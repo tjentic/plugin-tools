@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -173,7 +174,14 @@ def trust_fixture(codex: str, env: dict[str, str], project: Path, plugin: Path) 
             server.terminate()
 
 
-def run_terminal(command, project, env, pump, received, log):
+def run_terminal(
+    command: list[str],
+    project: Path,
+    env: dict[str, str],
+    pump: Callable[[], None],
+    received: list[str],
+    log: Path,
+) -> None:
     from winpty import PtyProcess
 
     proc = PtyProcess.spawn(command, cwd=str(project), env=env, dimensions=(45, 130))
@@ -338,7 +346,7 @@ def test_native_session_returns_rules_without_showing_a_console(
                                 "rejected": [],
                             },
                             "projects": {
-                                str(project): {
+                                project.as_posix(): {
                                     "hasTrustDialogAccepted": True,
                                     "projectOnboardingSeenCount": 4,
                                 }
