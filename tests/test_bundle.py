@@ -14,7 +14,9 @@ def test_checks_all_events_and_detects_stale_assets(tmp_path: Path) -> None:
     (package / ".codex-plugin/plugin.json").write_text(
         '{"hooks":"./hooks/codex.json"}', encoding="utf-8"
     )
-    (package / ".claude-plugin/plugin.json").write_text("{}", encoding="utf-8")
+    (package / ".claude-plugin/plugin.json").write_text(
+        '{"name":"example"}', encoding="utf-8"
+    )
     handler = {
         "type": "command",
         "command": "${CLAUDE_PLUGIN_ROOT}/hooks/bin/tj_hook",
@@ -33,6 +35,17 @@ def test_checks_all_events_and_detects_stale_assets(tmp_path: Path) -> None:
     command = [sys.executable, str(ROOT / "bundle.py"), str(package)]
     subprocess.run(command, check=True)
     subprocess.run([*command, "--check"], check=True)
+    (package / ".claude-plugin/plugin.json").write_text(
+        '{"name":"renamed"}', encoding="utf-8"
+    )
+    assert subprocess.run([*command, "--check"], check=False).returncode != 0
+    subprocess.run(command, check=True)
+    assert (
+        json.loads((package / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))[
+            "name"
+        ]
+        == "renamed"
+    )
     config = json.loads((package / "hooks/codex.json").read_text(encoding="utf-8"))
     group = config["hooks"]["PostToolUse"][0]
     assert group["matcher"] == "Write"

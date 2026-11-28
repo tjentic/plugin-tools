@@ -68,17 +68,36 @@ def codex_hooks(root: Path) -> bytes:
 
 
 def bundle(root: Path, *, check: bool) -> None:
-    manifest = json.loads(
-        (root / ".codex-plugin/plugin.json").read_text(encoding="utf-8")
-    )
-    if manifest.get("hooks") != "./hooks/codex.json":
-        raise ValueError("the Codex manifest must select ./hooks/codex.json")
     claude = json.loads(
         (root / ".claude-plugin/plugin.json").read_text(encoding="utf-8")
     )
     if "hooks" in claude:
         raise ValueError("Claude must discover its bundled hooks/hooks.json")
-    outputs = {root / "hooks/codex.json": codex_hooks(root)}
+    codex_path = root / ".codex-plugin/plugin.json"
+    codex = (
+        json.loads(codex_path.read_text(encoding="utf-8"))
+        if codex_path.exists()
+        else {}
+    )
+    # Preserve provider-specific settings. Both clients install the same named plugin.
+    for key in (
+        "name",
+        "description",
+        "author",
+        "version",
+        "homepage",
+        "repository",
+        "license",
+        "keywords",
+    ):
+        codex.pop(key, None)
+        if key in claude:
+            codex[key] = claude[key]
+    codex["hooks"] = "./hooks/codex.json"
+    outputs = {
+        root / "hooks/codex.json": codex_hooks(root),
+        codex_path: (json.dumps(codex, indent=2, sort_keys=True) + "\n").encode(),
+    }
     outputs.update(
         {root / "hooks" / name: (SOURCE / name).read_bytes() for name in ASSETS}
     )
