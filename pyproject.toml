@@ -13,4 +13,4 @@ addopts = ["--import-mode=importlib", "-ra"]
 
 [tool.mypy]
 strict = true
-files = ["bundle.py", "hooks/load_markdown.py", "hooks/windows_command.py"]
+files = ["bundle.py", "assets/hooks/load_markdown.py", "assets/.codex-plugin/windows_command.py"]

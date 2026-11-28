@@ -22,7 +22,7 @@ In a plugin's `hooks/hooks.json`, register the packaged launcher as the executab
 
 The Markdown helper reads the named files under the installed plugin's `standards/convention/` and returns their text in the native `SessionStart` response. Each plugin chooses its files and grouping. A plugin can run its own executable or script through the same launcher for other events.
 
-Use Claude's default hook location. The bundler carries the plugin identity into the Codex manifest and selects its generated `hooks/codex.json`. Run the following from a checkout of the plugin-tools revision chosen by the publisher.
+Claude reads the shared registrations at `hooks/hooks.json`. The bundler writes the Codex manifest, native hook commands and Windows adapter together under `.codex-plugin/`. Shared executables and the Markdown loader live in `hooks/`. The packaged regression tests live in `tests/`. Run the following from a checkout of the plugin-tools revision chosen by the publisher.
 
 ```sh
 python bundle.py ../example-plugin
@@ -46,4 +46,4 @@ uv run --locked pytest
 
 Windows tests exercise the built and packaged executables, extensionless launcher lookup, and the Codex command through cmd and PowerShell. The `native-windows` action also installs the real Claude and Codex clients, trusts the isolated fixture in Codex, checks the model request for every selected rule and observes Windows console-show events. It exercises both command-line requests and the interactive terminal interfaces through a Windows pseudoterminal. Pass a consuming plugin checkout as the `plugin` input to exercise its packaged hooks. Run the tests in an interactive Windows desktop to observe window-show events. For a provider rollout, enable a plugin in plain Claude and Codex, start and resume it on a Windows desktop, and verify that the rules arrive without a visible terminal. A successful build or a Linux host run alone cannot establish Windows desktop behavior.
 
-For a launcher update, build the pinned source for Windows x64 and replace `hooks/bin/tj_hook.exe` with the resulting release executable. Re-run the Windows tests against the packaged file before updating the consumer pins.
+For a launcher update, build the pinned source for Windows x64 and replace `assets/hooks/bin/tj_hook.exe` with the resulting release executable. Re-run the Windows tests against the packaged file before updating the consumer pins.

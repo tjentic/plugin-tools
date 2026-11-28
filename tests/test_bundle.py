@@ -9,11 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_checks_all_events_and_detects_stale_assets(tmp_path: Path) -> None:
     package = tmp_path / """plugin ' $x & with spaces"""
-    for dirname in (".claude-plugin", ".codex-plugin", "hooks"):
+    for dirname in (".claude-plugin", "hooks"):
         (package / dirname).mkdir(parents=True)
-    (package / ".codex-plugin/plugin.json").write_text(
-        '{"hooks":"./hooks/codex.json"}', encoding="utf-8"
-    )
     (package / ".claude-plugin/plugin.json").write_text(
         '{"name":"example"}', encoding="utf-8"
     )
@@ -46,7 +43,9 @@ def test_checks_all_events_and_detects_stale_assets(tmp_path: Path) -> None:
         ]
         == "renamed"
     )
-    config = json.loads((package / "hooks/codex.json").read_text(encoding="utf-8"))
+    config = json.loads(
+        (package / ".codex-plugin/hooks.json").read_text(encoding="utf-8")
+    )
     group = config["hooks"]["PostToolUse"][0]
     assert group["matcher"] == "Write"
     if os.name == "posix":

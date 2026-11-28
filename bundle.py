@@ -8,14 +8,14 @@ import shlex
 import sys
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent / "hooks"
+SOURCE = Path(__file__).resolve().parent / "assets"
 ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}"
 LAUNCHER = ROOT_VARIABLE + "/hooks/bin/tj_hook"
 ASSETS = (
-    "bin/tj_hook",
-    "bin/tj_hook.exe",
-    "windows_command.py",
-    "load_markdown.py",
+    "hooks/bin/tj_hook",
+    "hooks/bin/tj_hook.exe",
+    ".codex-plugin/windows_command.py",
+    "hooks/load_markdown.py",
     "tests/test_packaged_hooks.py",
 )
 
@@ -61,7 +61,7 @@ def codex_hooks(root: Path) -> bytes:
                 # a GUI program. No install path or user argument enters shell text.
                 handler["commandWindows"] = (
                     'pythonw -I -c "import os,runpy;'
-                    "runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'hooks','windows_command.py'),"
+                    "runpy.run_path(os.path.join(os.environ['PLUGIN_ROOT'],'.codex-plugin','windows_command.py'),"
                     f"run_name='__main__')\" {event} {group_number} {index}"
                 )
     return (json.dumps(manifest, indent=2) + "\n").encode()
@@ -93,14 +93,12 @@ def bundle(root: Path, *, check: bool) -> None:
         codex.pop(key, None)
         if key in claude:
             codex[key] = claude[key]
-    codex["hooks"] = "./hooks/codex.json"
+    codex["hooks"] = "./.codex-plugin/hooks.json"
     outputs = {
-        root / "hooks/codex.json": codex_hooks(root),
+        root / ".codex-plugin/hooks.json": codex_hooks(root),
         codex_path: (json.dumps(codex, indent=2, sort_keys=True) + "\n").encode(),
     }
-    outputs.update(
-        {root / "hooks" / name: (SOURCE / name).read_bytes() for name in ASSETS}
-    )
+    outputs.update({root / name: (SOURCE / name).read_bytes() for name in ASSETS})
     for path, data in outputs.items():
         if check:
             if not path.is_file() or path.read_bytes() != data:

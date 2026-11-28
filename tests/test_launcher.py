@@ -13,7 +13,7 @@ def test_forwards_streams_arguments_directory_environment_and_status(
     tmp_path: Path, packaged: bool
 ) -> None:
     name = "tj_hook.exe" if os.name == "nt" else "tj_hook"
-    launcher = ROOT / ("hooks/bin" if packaged else "target/release") / name
+    launcher = ROOT / ("assets/hooks/bin" if packaged else "target/release") / name
     program = (
         "import os, pathlib, sys; "
         "print(os.environ['PLUGIN_TOOLS_TEST'], pathlib.Path.cwd().name, sys.argv[1]); "

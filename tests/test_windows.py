@@ -30,7 +30,7 @@ def test_launcher_console_is_never_shown(entry: str, tmp_path: Path) -> None:
         )
         with window_events() as (shown, pump):
             root = tmp_path / "plugin with spaces & apostrophe's"
-            shutil.copytree(ROOT / "hooks", root / "hooks")
+            shutil.copytree(ROOT / "assets/hooks", root / "hooks")
             launcher = root / "hooks/bin/tj_hook.exe"
             program = [sys.executable, "-u", "-c", code]
             flags = 0
@@ -68,17 +68,13 @@ def test_launcher_console_is_never_shown(entry: str, tmp_path: Path) -> None:
                 (root / "hooks/hooks.json").write_text(
                     json.dumps(manifest), encoding="utf-8"
                 )
-                (root / ".codex-plugin").mkdir()
-                (root / ".codex-plugin/plugin.json").write_text(
-                    '{"hooks":"./hooks/codex.json"}', encoding="utf-8"
-                )
                 (root / ".claude-plugin").mkdir()
                 (root / ".claude-plugin/plugin.json").write_text("{}", encoding="utf-8")
                 subprocess.run(
                     [sys.executable, str(ROOT / "bundle.py"), str(root)], check=True
                 )
                 config = json.loads(
-                    (root / "hooks/codex.json").read_text(encoding="utf-8")
+                    (root / ".codex-plugin/hooks.json").read_text(encoding="utf-8")
                 )
                 hook_command = config["hooks"]["SessionStart"][0]["hooks"][0][
                     "commandWindows"

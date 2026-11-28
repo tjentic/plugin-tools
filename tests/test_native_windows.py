@@ -30,9 +30,6 @@ def write_json(path: Path, content: object) -> None:
 def make_fixture(root: Path) -> None:
     metadata = {"name": PLUGIN, "description": "Isolated Windows visibility test"}
     write_json(root / ".claude-plugin/plugin.json", metadata)
-    write_json(
-        root / ".codex-plugin/plugin.json", {**metadata, "hooks": "./hooks/codex.json"}
-    )
     handler = {
         "type": "command",
         "command": "${CLAUDE_PLUGIN_ROOT}/hooks/bin/tj_hook",
@@ -140,7 +137,7 @@ def trust_fixture(codex: str, env: dict[str, str], project: Path, plugin: Path) 
                 "hooks"
             ]
             manifest = json.loads(
-                (plugin / "hooks/codex.json").read_text(encoding="utf-8")
+                (plugin / ".codex-plugin/hooks.json").read_text(encoding="utf-8")
             )
             expected = sum(
                 len(group["hooks"])

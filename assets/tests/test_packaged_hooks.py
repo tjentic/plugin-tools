@@ -5,14 +5,16 @@ import os
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = "${CLAUDE_PLUGIN_ROOT}"
 
 
 def test_command_hooks_use_the_packaged_launcher() -> None:
     manifests = ROOT / "hooks"
     claude = json.loads((manifests / "hooks.json").read_text(encoding="utf-8"))["hooks"]
-    codex = json.loads((manifests / "codex.json").read_text(encoding="utf-8"))["hooks"]
+    codex = json.loads((ROOT / ".codex-plugin/hooks.json").read_text(encoding="utf-8"))[
+        "hooks"
+    ]
     assert (manifests / "bin/tj_hook.exe").is_file()
     assert claude.keys() == codex.keys()
     for event, groups in claude.items():
