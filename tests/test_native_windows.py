@@ -3,6 +3,8 @@
 import gzip
 import json
 import os
+import re
+import select
 import shutil
 import subprocess
 import sys
@@ -171,13 +173,49 @@ def trust_fixture(codex: str, env: dict[str, str], project: Path, plugin: Path) 
             server.terminate()
 
 
+def run_terminal(command, project, env, pump, received, log):
+    from winpty import PtyProcess
+
+    proc = PtyProcess.spawn(command, cwd=str(project), env=env, dimensions=(45, 130))
+    screen = ""
+    started = time.monotonic()
+    sent = False
+    try:
+        while proc.isalive() and time.monotonic() - started < 48:
+            pump()
+            if select.select([proc.fileobj], [], [], 0.03)[0]:
+                try:
+                    chunk = proc.read(32768)
+                except EOFError:
+                    break
+                screen += chunk
+                if "\x1b[6n" in chunk:
+                    proc.write("\x1b[1;1R")
+                if "\x1b[c" in chunk:
+                    proc.write("\x1b[?1;2c")
+            if not sent and time.monotonic() - started > 5 and screen:
+                proc.write("Acknowledge the fixture rule.")
+                time.sleep(0.2)
+                proc.write("\r")
+                sent = True
+            if any("Acknowledge the fixture rule." in body for body in received):
+                break
+    finally:
+        proc.close(force=True)
+        log.write_text(
+            re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", screen)[-4000:], encoding="utf-8"
+        )
+        pump()
+
+
 @pytest.mark.skipif(
     sys.platform != "win32" or "PLUGIN_TOOLS_NATIVE_CLI" not in os.environ,
     reason="requires the pinned native Windows clients",
 )
 @pytest.mark.parametrize("host", ["claude", "codex"])
+@pytest.mark.parametrize("interactive", [False, True], ids=["cli", "terminal"])
 def test_native_session_returns_rules_without_showing_a_console(
-    host: str, tmp_path: Path
+    host: str, interactive: bool, tmp_path: Path
 ) -> None:
     from tests.window_events import window_events
 
@@ -274,26 +312,58 @@ def test_native_session_returns_rules_without_showing_a_console(
                 "Acknowledge.",
             ]
         log = tmp_path / "client.log"
-        with (
-            window_events() as (shown, pump),
-            log.open("wb") as output,
-            subprocess.Popen(
-                command,
-                cwd=project,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=output,
-            ) as launched,
-        ):
-            deadline = time.monotonic() + 50
-            while launched.poll() is None:
-                pump()
-                if time.monotonic() > deadline:
-                    launched.kill()
-                    break
-                time.sleep(0.01)
-            pump()
+        with window_events() as (shown, pump):
+            if interactive:
+                if host == "claude":
+                    write_json(
+                        Path(env["CLAUDE_CONFIG_DIR"]) / ".claude.json",
+                        {
+                            "hasCompletedOnboarding": True,
+                            "lastOnboardingVersion": "2.1.296",
+                            "theme": "dark",
+                            "hasAcknowledgedCostThreshold": True,
+                            "customApiKeyResponses": {
+                                "approved": ["fixture-only"],
+                                "rejected": [],
+                            },
+                            "projects": {
+                                str(project): {
+                                    "hasTrustDialogAccepted": True,
+                                    "projectOnboardingSeenCount": 4,
+                                }
+                            },
+                        },
+                    )
+                    command = [
+                        str(client),
+                        "--model",
+                        "claude-sonnet-4-5",
+                        "--plugin-dir",
+                        str(plugin),
+                    ]
+                else:
+                    command = [str(client), "--no-alt-screen"]
+                run_terminal(command, project, env, pump, received, log)
+            else:
+                with (
+                    log.open("wb") as output,
+                    subprocess.Popen(
+                        command,
+                        cwd=project,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=output,
+                        stderr=output,
+                    ) as launched,
+                ):
+                    deadline = time.monotonic() + 50
+                    while launched.poll() is None:
+                        pump()
+                        if time.monotonic() > deadline:
+                            launched.kill()
+                            break
+                        time.sleep(0.01)
+                    pump()
         if host == "claude" and debug.is_file():
             for line in debug.read_text(
                 encoding="utf-8", errors="replace"
