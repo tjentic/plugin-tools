@@ -44,9 +44,12 @@ def make_fixture(root: Path) -> None:
     write_json(
         root / "hooks/hooks.json", {"hooks": {"SessionStart": [{"hooks": [handler]}]}}
     )
-    rules = root / "standards/convention/example.md"
-    rules.parent.mkdir(parents=True)
-    rules.write_text(RULE, encoding="utf-8")
+    skill = root / "skills/example/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(
+        f"---\nname: example\ndescription: Fixture rule.\n---\n\n{RULE}\n",
+        encoding="utf-8",
+    )
     subprocess.run([sys.executable, str(ROOT / "bundle.py"), str(root)], check=True)
 
 
@@ -234,6 +237,7 @@ def run_terminal(
 def test_native_session_returns_rules_without_showing_a_console(
     host: str, interactive: bool, tmp_path: Path
 ) -> None:
+    from tests.check_packaged_hooks import skill_body, startup_skills
     from tests.window_events import window_events
 
     package_root = Path(os.environ["PLUGIN_TOOLS_NATIVE_CLI"])
@@ -390,14 +394,12 @@ def test_native_session_returns_rules_without_showing_a_console(
                     for word in ("hook", "plugin", "enoent", "spawn", "eperm", "eacces")
                 ):
                     print(line[:700])
-        rules = list((plugin / "standards/convention").glob("*.md"))
+        rules = [skill for _, skills in startup_skills(plugin) for skill in skills]
         assert rules
         for rule in rules:
-            expected = json.dumps(
-                rule.read_text(encoding="utf-8").strip(), ensure_ascii=False
-            )[1:-1]
+            expected = json.dumps(skill_body(rule), ensure_ascii=False)[1:-1]
             assert any(expected in packet for packet in received), (
-                rule.name,
+                rule.parent.name,
                 log.read_text(encoding="utf-8", errors="replace")[-3000:],
             )
         terminals = {
