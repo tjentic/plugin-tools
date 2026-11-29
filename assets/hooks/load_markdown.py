@@ -1,4 +1,4 @@
-"""Send the full instructions of the plugin's selected skills as SessionStart context."""
+"""Send the full text of the plugin's selected skills as SessionStart context."""
 
 import json
 import sys
