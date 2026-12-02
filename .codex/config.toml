@@ -1,0 +1,18 @@
+[marketplaces.tjentic]
+source_type = "git"
+source = "https://github.com/tjentic/marketplace.git"
+
+[plugins."design@tjentic"]
+enabled = true
+
+[plugins."personal@tjentic"]
+enabled = true
+
+[plugins."python@tjentic"]
+enabled = true
+
+[plugins."rust@tjentic"]
+enabled = true
+
+[plugins."github-actions@tjentic"]
+enabled = true

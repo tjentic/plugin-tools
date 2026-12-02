@@ -1,0 +1,17 @@
+{
+  "extraKnownMarketplaces": {
+    "tjentic": {
+      "source": {
+        "source": "github",
+        "repo": "tjentic/marketplace"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "design@tjentic": true,
+    "personal@tjentic": true,
+    "python@tjentic": true,
+    "rust@tjentic": true,
+    "github-actions@tjentic": true
+  }
+}
