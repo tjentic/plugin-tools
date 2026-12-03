@@ -12,7 +12,6 @@
     "personal@tjentic": true,
     "python@tjentic": true,
     "rust@tjentic": true,
-    "github-actions@tjentic": true,
-    "template@tjentic": true
+    "github-actions@tjentic": true
   }
 }
