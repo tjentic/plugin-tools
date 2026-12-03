@@ -16,3 +16,6 @@ enabled = true
 
 [plugins."github-actions@tjentic"]
 enabled = true
+
+[plugins."template@tjentic"]
+enabled = true
